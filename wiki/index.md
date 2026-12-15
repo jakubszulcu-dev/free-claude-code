@@ -28,12 +28,8 @@ Catalog of the pages in this wiki. Detail lives in `project/`, durable facts in
 
 ## Open Questions
 
-- Token bota Telegram z `/home/user/.env` jest odrzucany przez Bot API:
-  `401 {"ok":false,"description":"Unauthorized"}` na każdej metodzie — w odróżnieniu
-  od nieznanego tokenu (`"Unauthorized: invalid token specified"`). Telegram
-  zna bota, ale odmawia dostępu, więc token musi zostać **wydany ponownie**
-  przez właściciela w @BotFather (`/revoke`). To stan po stronie bota — nie
-  routing i nie sieć.
+- None yet. The Telegram transport, the routing fix and the NVIDIA NIM provider
+  are all verified end-to-end (Telegram → Claude Code → FCC proxy → NIM).
 
 ## Assumptions
 

@@ -141,7 +141,7 @@ Dwa realne wywołania, oba z realną odpowiedzią:
 | 6 | Proxy → NIM | `POST http://127.0.0.1:8082/v1/messages` (`model=fable`) → **HTTP 200**, treść `PROXY-ROUTE-OK`. Log: `provider.attempt.resolved {"provider": "nvidia_nim", "outcome": "accepted"}`. |
 | 7 | **Messaging → proxy** | Realny `build_managed_claude_invocation()` + realny `claude` → **HTTP 200**, `result: MANAGED-ROUTE-OK`; log proxy: `provider.attempt.resolved provider=nvidia_nim`, `request.completed provider_id=nvidia_nim status_code=200 outcome=success`. |
 | 8 | Kontrola A/B | Bez `--settings` to samo żądanie poszło na obcy endpoint (`Bearer foreign-token`), a log proxy **delta 0**. |
-| 9 | Telegram | **Nie startuje**: token bota odrzucany przez API Botów (`401 Unauthorized` z `getMe`) → `Telegram initialization failed … InvalidToken`. Credential poza zakresem routingu; zweryfikowano ścieżkę managed niezależnie od transportu. |
+| 9 | Telegram | **Działa.** Token bota musiał zostać wydany ponownie (@BotFather `/revoke`) — stary zwracał `401 "Unauthorized"` na każdej metodzie Bot API. Po podmianie: `Telegram platform started (Bot API)`, 3 realne wiadomości (`message_id` 9–11) → `settings override neutralized` przy każdej → `provider.attempt.resolved provider=nvidia_nim` → HTTP 200 → `turn.completed`. |
 
 ### Ustalenia dodatkowe (warte zapamiętania)
 
