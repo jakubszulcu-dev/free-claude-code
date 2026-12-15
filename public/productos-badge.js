@@ -24,7 +24,7 @@
     send(y > previous ? "hide" : "reveal");
   }, { capture: true, passive: true });
   document.addEventListener("pointermove", function (event) {
-    if (event.pointerType !== "touch" && event.clientY <= 12) send("reveal");
+    if (event.pointerType !== "touch") send(event.clientY <= 12 ? "reveal" : "content");
   }, { passive: true });
 })();
 (function() {
