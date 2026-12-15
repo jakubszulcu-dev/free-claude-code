@@ -10,7 +10,9 @@ Catalog of the pages in this wiki. Detail lives in `project/`, durable facts in
 
 ## Concepts
 
-- None yet.
+- [Runbook — uruchomienie i weryfikacja serwera FCC](project/fcc-telegram-setup-runbook.md)
+  — 8 kroków od venv po panel admina: bind `127.0.0.1:8082`, `fcc-doctor`,
+  realne żądanie do NVIDIA NIM, stan integracji Telegram.
 
 ## Decisions
 

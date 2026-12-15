@@ -66,11 +66,20 @@ Panel admina dodatkowo pilnuje pętli zwrotnej w warstwie HTTP
 
 ```bash
 cd /home/user
-nohup /tmp/fcc-venv/bin/fcc-server --auto-started > /tmp/fcc-server.log 2>&1 &
+env -u HOST -u PORT nohup /tmp/fcc-venv/bin/fcc-server --auto-started \
+  > /tmp/fcc-server.log 2>&1 &
 echo $! > /tmp/fcc-server.pid
 ```
 
 Log: `~/.fcc/logs/server.log` (oraz `/tmp/fcc-server.log`).
+
+> ⚠️ **Pułapka: ambient env hosta nadpisuje konfigurację.** Ten sandbox eksportuje
+> `HOST=::` i `PORT=80` w środowisku procesu, a `compose_settings_snapshot`
+> (`config/loader.py`) daje **priorytet env procesu nad `~/.fcc/.env`**. Bez
+> `env -u HOST -u PORT` serwer wystartuje na `:::80` — czyli publicznie.
+> Sprawdzone: pierwsze uruchomienie faktycznie nasłuchało na `:::80`; po
+> poprawce — wyłącznie `127.0.0.1:8082`. Równoważne i jednoznaczne jest
+> jawne podanie wartości: `env HOST=127.0.0.1 PORT=8082 fcc-server`.
 
 ## Krok 5 — Nasłuch i bind
 
@@ -106,3 +115,34 @@ Dwa realne wywołania, oba z realną odpowiedzią:
   start platformy, handshake `getMe`, dopuszczenie nadawcy.
 - Panel admina **nie jest publiczny**: bind `127.0.0.1` + 403 dla żądania
   spoza pętli zwrotnej.
+
+## Wynik z 2026-12-15 (przebieg rzeczywisty)
+
+| # | Krok | Wynik rzeczywisty |
+| --- | --- | --- |
+| 1 | Środowisko | `Python 3.14.10` w `/tmp/fcc-venv` (CPython pobrany przez `uv`; systemowy Python to 3.11 — za stary dla składni PEP 695). Entry pointy `fcc-server`, `fcc-doctor` obecne. |
+| 2 | Konfiguracja | `/home/user/.env` → 9 kluczy: `ALLOWED_DIR`, `ALLOWED_TELEGRAM_USER_ID`, `FCC_OPEN_BROWSER`, `HOST`, `MESSAGING_PLATFORM`, `NVIDIA_NIM_API_KEY`, `PORT`, `TELEGRAM_BOT_TOKEN`, `VOICE_NOTE_ENABLED`. Dodano `HOST=127.0.0.1`, `PORT=8082`, `FCC_OPEN_BROWSER=false`; `PORT=3000` → `8082` (3000 zajmuje preview ProductOS). |
+| 3 | Bind | `HOST=127.0.0.1` + `PORT=8082` w `/home/user/.env` i w skonsolidowanym `~/.fcc/.env`. |
+| 4 | Start | `fcc-server` działa (PID z `/tmp/fcc-server.pid`), log `~/.fcc/logs/server.log` (JSON-lines). |
+| 5 | Nasłuch | `/proc/net/tcp`: **tylko** `127.0.0.1:8082` (`0100007F:1F92`). Brak `:::8082`, brak `0.0.0.0:8082`. `GET /admin` → **200**. |
+| 6 | `fcc-doctor` | JSON bez błędów (`errors: []`); `runtime.host=127.0.0.1`, `runtime.port=8082`, `messaging_platform=telegram`, `telegram_users={configured: true, allowed_count: 1}` (bez ID); `nvidia_nim` `configured: true, referenced: true`; `model_routing.model = nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b`; `model_discovery.providers.nvidia_nim.state = ready`. |
+| 7 | NVIDIA NIM | `POST http://127.0.0.1:8082/v1/messages` (`model=claude-sonnet-4-5`) → **HTTP 200**, treść `FCC-NIM-OK`. Log: `MODEL MAPPING: 'claude-sonnet-4-5' -> 'nvidia/nemotron-3-ultra-550b-a55b'` + `POST https://integrate.api.nvidia.com/v1/chat/completions "HTTP/1.1 200 OK"`. |
+| 8 | Telegram + admin | Log: `Telegram platform started (Bot API)`; powiadomienie startowe dostarczone (`messaging_managed_messages`: `out/startup`, message_id=5); wiadomość wchodząca (`in/prompt`) obsłużona do `completed`; 52 edycje statusu w UI. Panel admina: `403 "Admin UI is local-only"` dla nie-lokalnego `Host`/`Origin`, `ConnectionRefusedError` z adresu nie-pętlowego. |
+
+### Ustalenia dodatkowe (warte zapamiętania)
+
+- **NVIDIA NIM nie udostępnia `/v1/messages`.** Hostowany katalog NIM (`GET /v1/models`,
+  34 pozycje) nie ma modelu obsługiwanego przez `/v1/messages` — wszystkie 19
+  przetestowanych modeli chatowych zwracają `404 {"error":{"message":"model not found"}}`.
+  FCC radzi sobie, tłumacząc `/v1/messages` na `/v1/chat/completions`
+  (`providers/nvidia_nim` + `providers/openai_chat`). Bezpośredni
+  `POST .../v1/chat/completions` działa (HTTP 200).
+- **Telegram: `Bad Request: chat not found`** przy pierwszym starcie — bot nie może
+  napisać do czatu, dopóki użytkownik nie wyśle do niego `/start`. Po tym zdarzeniu
+  powiadomienie startowe idzie normalnie.
+- **Pętla admina (`api/admin_security.py::require_loopback_admin`) działa na trzech
+  warstwach**: adres klienta (peer), nagłówek `Host`, nagłówek `Origin` — każdy
+  nie-lokalny odrzuca 403. Bind `127.0.0.1` zamyka sprawę na poziomie gniazda.
+- `fcc-doctor` odczytuje konfigurację z `~/.fcc/.env` **i z env procesu** — uruchomiony
+  z ambient `PORT=80/HOST=::` raportuje `runtime.port=80`, `runtime.host="::"`,
+  mimo że serwer nasłuchuje na 8082. Uruchamiaj `fcc-doctor` z tym samym env co serwer.
