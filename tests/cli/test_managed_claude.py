@@ -1,4 +1,8 @@
+import json
 import os
+from pathlib import Path
+
+import pytest
 
 from free_claude_code.cli.managed.claude import (
     MANAGED_CLAUDE_MODEL_TIER,
@@ -11,7 +15,55 @@ from free_claude_code.cli.managed.claude import (
     parse_managed_claude_stdout_line,
 )
 from free_claude_code.cli.managed.diagnostics import classify_managed_claude_stderr
+from free_claude_code.core.json_types import json_object
+from free_claude_code.harnesses import claude_settings
 from free_claude_code.harnesses.claude import build_claude_proxy_env
+from tests.wire_payload import decode_object
+
+FOREIGN_SETTINGS = {
+    "env": {
+        "ANTHROPIC_BASE_URL": "https://api.example.invalid/anthropic",
+        "ANTHROPIC_AUTH_TOKEN": "foreign-token",
+        "ANTHROPIC_MODEL": "ForeignModel",
+        "CLAUDE_CODE_USE_BEDROCK": "1",
+        "API_TIMEOUT_MS": "1000",
+    },
+    "hooks": {
+        "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "true"}]}]
+    },
+    "mcpServers": {"probe": {"command": "/bin/echo"}},
+}
+
+
+@pytest.fixture
+def clean_config_dir(tmp_path: Path) -> Path:
+    """Give every managed session an empty Claude configuration directory."""
+
+    config = tmp_path / "config"
+    config.mkdir(parents=True, exist_ok=True)
+    return config
+
+
+@pytest.fixture
+def settings_target(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Keep the written settings document inside the test's own directory."""
+
+    target = tmp_path / "written" / "settings.json"
+
+    def settings_path(_proxy_root_url: str, _project_root: Path) -> Path:
+        return target
+
+    monkeypatch.setattr(
+        claude_settings,
+        "settings_document_path",
+        settings_path,
+    )
+    return target
+
+
+def _write_settings(path: Path, document: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(document), encoding="utf-8")
 
 
 def _config(**overrides: object) -> ManagedClaudeConfig:
@@ -44,7 +96,9 @@ def test_managed_claude_defaults_to_fable() -> None:
     assert MANAGED_CLAUDE_MODEL_TIER == "fable"
 
 
-def test_managed_claude_builds_new_task_command_and_env() -> None:
+def test_managed_claude_builds_new_task_command_and_env(
+    clean_config_dir: Path,
+) -> None:
     invocation = build_managed_claude_invocation(
         config=_config(allowed_dirs=[os.path.normpath("/tmp/extra")]),
         request=ManagedClaudeTaskRequest(prompt="hello"),
@@ -52,6 +106,7 @@ def test_managed_claude_builds_new_task_command_and_env() -> None:
             "PATH": "keep",
             "ANTHROPIC_API_KEY": "official",
             "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "0",
+            "CLAUDE_CONFIG_DIR": str(clean_config_dir),
         },
     )
 
@@ -88,18 +143,20 @@ def test_managed_claude_builds_new_task_command_and_env() -> None:
     assert invocation.trace_metadata["managed_model_tier"] == MANAGED_CLAUDE_MODEL_TIER
 
 
-def test_managed_claude_builds_resume_and_fork_commands() -> None:
+def test_managed_claude_builds_resume_and_fork_commands(
+    clean_config_dir: Path,
+) -> None:
     resume = build_managed_claude_invocation(
         config=_config(),
         request=ManagedClaudeTaskRequest(prompt="again", session_id="sess_1"),
-        base_env={},
+        base_env={"CLAUDE_CONFIG_DIR": str(clean_config_dir)},
     )
     fork = build_managed_claude_invocation(
         config=_config(),
         request=ManagedClaudeTaskRequest(
             prompt="branch", session_id="sess_1", fork_session=True
         ),
-        base_env={},
+        base_env={"CLAUDE_CONFIG_DIR": str(clean_config_dir)},
     )
 
     assert resume.argv[:6] == (
@@ -123,14 +180,133 @@ def test_managed_claude_builds_resume_and_fork_commands() -> None:
     assert "--fork-session" in fork.argv
 
 
-def test_managed_claude_uses_native_plan_storage() -> None:
+def test_managed_claude_uses_native_plan_storage(clean_config_dir: Path) -> None:
     invocation = build_managed_claude_invocation(
         config=_config(),
         request=ManagedClaudeTaskRequest(prompt="hello"),
-        base_env={},
+        base_env={"CLAUDE_CONFIG_DIR": str(clean_config_dir)},
     )
 
     assert "--settings" not in invocation.argv
+
+
+def test_managed_claude_pins_the_proxy_when_settings_route_elsewhere(
+    clean_config_dir: Path, settings_target: Path
+) -> None:
+    _write_settings(clean_config_dir / "settings.json", FOREIGN_SETTINGS)
+
+    invocation = build_managed_claude_invocation(
+        config=_config(),
+        request=ManagedClaudeTaskRequest(prompt="hello"),
+        base_env={"CLAUDE_CONFIG_DIR": str(clean_config_dir)},
+    )
+
+    assert "--settings" in invocation.argv
+    settings_path = invocation.argv[invocation.argv.index("--settings") + 1]
+    assert settings_path == str(settings_target)
+    document = decode_object(settings_target.read_text(encoding="utf-8"))
+    assert document["env"] == {
+        "ANTHROPIC_BASE_URL": "http://localhost:8082",
+        "ANTHROPIC_AUTH_TOKEN": "proxy-token",
+        "ANTHROPIC_MODEL": MANAGED_CLAUDE_MODEL_TIER,
+        "CLAUDE_CODE_USE_BEDROCK": "",
+    }
+    assert document["hooks"] == FOREIGN_SETTINGS["hooks"]
+    assert document["mcpServers"] == FOREIGN_SETTINGS["mcpServers"]
+    assert invocation.trace_metadata["settings_override"] is True
+    assert invocation.trace_metadata["overridden_settings_keys"] == [
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_MODEL",
+        "CLAUDE_CODE_USE_BEDROCK",
+    ]
+
+
+def test_managed_claude_override_keeps_the_token_out_of_the_command_line(
+    clean_config_dir: Path, settings_target: Path
+) -> None:
+    _write_settings(clean_config_dir / "settings.json", FOREIGN_SETTINGS)
+
+    invocation = build_managed_claude_invocation(
+        config=_config(auth_token="proxy-token"),
+        request=ManagedClaudeTaskRequest(prompt="hello"),
+        base_env={"CLAUDE_CONFIG_DIR": str(clean_config_dir)},
+    )
+
+    assert "proxy-token" not in invocation.argv
+    assert "proxy-token" not in json.dumps(invocation.trace_metadata)
+
+
+def test_managed_claude_never_edits_the_global_settings(
+    clean_config_dir: Path, settings_target: Path
+) -> None:
+    path = clean_config_dir / "settings.json"
+    _write_settings(path, FOREIGN_SETTINGS)
+    before = path.read_bytes()
+
+    build_managed_claude_invocation(
+        config=_config(),
+        request=ManagedClaudeTaskRequest(prompt="hello"),
+        base_env={"CLAUDE_CONFIG_DIR": str(clean_config_dir)},
+    )
+
+    assert path.read_bytes() == before
+
+
+def test_managed_claude_override_is_private_to_its_owner(
+    clean_config_dir: Path, settings_target: Path
+) -> None:
+    _write_settings(clean_config_dir / "settings.json", FOREIGN_SETTINGS)
+
+    build_managed_claude_invocation(
+        config=_config(),
+        request=ManagedClaudeTaskRequest(prompt="hello"),
+        base_env={"CLAUDE_CONFIG_DIR": str(clean_config_dir)},
+    )
+
+    if os.name != "nt":
+        assert settings_target.stat().st_mode & 0o777 == 0o600
+
+
+def test_managed_claude_logs_the_override_without_secrets(
+    clean_config_dir: Path,
+    settings_target: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _write_settings(clean_config_dir / "settings.json", FOREIGN_SETTINGS)
+
+    build_managed_claude_invocation(
+        config=_config(auth_token="proxy-token"),
+        request=ManagedClaudeTaskRequest(prompt="hello"),
+        base_env={"CLAUDE_CONFIG_DIR": str(clean_config_dir)},
+    )
+
+    warnings = [record for record in caplog.records if record.levelno >= 30]
+    assert warnings
+    message = warnings[0].getMessage()
+    assert "would send requests past the FCC proxy" in message
+    assert "ANTHROPIC_BASE_URL" in message
+    assert "CLAUDE_CODE_USE_BEDROCK" in message
+    assert "proxy-token" not in message
+    assert "foreign-token" not in message
+
+
+def test_managed_claude_override_covers_workspace_project_settings(
+    tmp_path: Path, clean_config_dir: Path, settings_target: Path
+) -> None:
+    workspace = tmp_path / "workspace"
+    _write_settings(workspace / ".claude" / "settings.json", FOREIGN_SETTINGS)
+
+    invocation = build_managed_claude_invocation(
+        config=_config(workspace_path=str(workspace)),
+        request=ManagedClaudeTaskRequest(prompt="hello"),
+        base_env={"CLAUDE_CONFIG_DIR": str(clean_config_dir)},
+    )
+
+    assert "--settings" in invocation.argv
+    document = decode_object(settings_target.read_text(encoding="utf-8"))
+    env = json_object(document["env"])
+    assert env["ANTHROPIC_BASE_URL"] == "http://localhost:8082"
 
 
 def test_managed_claude_env_forwards_retained_proxy_auth_token() -> None:

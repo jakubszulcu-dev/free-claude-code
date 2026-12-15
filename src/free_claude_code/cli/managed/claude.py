@@ -3,10 +3,13 @@
 import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from loguru import logger
 
 from free_claude_code.core.json_types import JsonObject, JsonValue
+from free_claude_code.core.trace import trace_event
+from free_claude_code.harnesses import claude_settings
 from free_claude_code.harnesses.claude import (
     CLAUDE_BINARY_NAME,
     build_claude_proxy_env,
@@ -73,6 +76,35 @@ def build_managed_claude_invocation(
         if request.session_id and not request.session_id.startswith("pending_")
         else None
     )
+    override = claude_settings.build_settings_override(
+        base_env=base_env,
+        project_root=Path(config.workspace_path),
+        proxy_root_url=config.proxy_root_url,
+        auth_token=config.auth_token,
+        model=MANAGED_CLAUDE_MODEL_TIER,
+    )
+    if override is not None:
+        # Claude Code merges an explicit --settings document over the settings
+        # files it reads on its own, so the session reaches the proxy without
+        # editing the global file. The messaging path cannot refuse the turn,
+        # so it says so loudly instead.
+        logger.warning(
+            "Managed Claude session: Claude Code settings would send requests past "
+            "the FCC proxy; overriding them for this session. sources={} keys={} "
+            "override={}",
+            " | ".join(override.sources),
+            ", ".join(override.keys),
+            override.path,
+        )
+        trace_event(
+            stage="claude_cli",
+            event="claude_cli.settings.override",
+            source="claude_cli",
+            settings_sources=list(override.sources),
+            overridden_settings_keys=list(override.keys),
+            settings_path=str(override.path),
+        )
+        cmd = [*cmd, "--settings", str(override.path)]
     return ManagedClaudeInvocation(
         argv=tuple(cmd),
         env=build_managed_claude_env(
@@ -90,6 +122,9 @@ def build_managed_claude_invocation(
             "claude_binary": config.claude_bin,
             "managed_model_tier": MANAGED_CLAUDE_MODEL_TIER,
             "cli_argv": cmd,
+            "settings_override": override is not None,
+            "overridden_settings_keys": list(override.keys) if override else [],
+            "settings_override_path": str(override.path) if override else "",
         },
     )
 

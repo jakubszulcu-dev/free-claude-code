@@ -98,6 +98,41 @@ def test_claude_starts_when_settings_do_not_route_requests(
     assert launch_capture.commands == [["claude"]]
 
 
+def test_claude_cli_still_refuses_settings_the_messaging_path_overrides(
+    launch_capture: LaunchCapture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The CLI keeps its hard fail; only the messaging path neutralizes."""
+
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
+    (tmp_path / "config").mkdir()
+    path = tmp_path / "config/settings.json"
+    path.write_text(
+        json.dumps(
+            {
+                "env": {
+                    "ANTHROPIC_BASE_URL": "https://api.example.invalid/anthropic",
+                    "ANTHROPIC_AUTH_TOKEN": "foreign-token",
+                    "ANTHROPIC_MODEL": "ForeignModel",
+                    "CLAUDE_CODE_USE_BEDROCK": "1",
+                },
+                "hooks": {"UserPromptSubmit": [{"hooks": []}]},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    launch("claude", [], exit_code=1)
+
+    assert launch_capture.commands == []
+    error = capsys.readouterr().err
+    assert f"{path}: ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN" in error
+    assert "ANTHROPIC_MODEL" in error
+    assert "CLAUDE_CODE_USE_BEDROCK" in error
+
+
 @pytest.mark.parametrize("retry_value", [None, "1"])
 def test_claude_launch_extends_waiting_without_changing_retries(
     launch_capture: LaunchCapture,

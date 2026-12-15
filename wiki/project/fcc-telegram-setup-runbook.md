@@ -129,6 +129,20 @@ Dwa realne wywołania, oba z realną odpowiedzią:
 | 7 | NVIDIA NIM | `POST http://127.0.0.1:8082/v1/messages` (`model=claude-sonnet-4-5`) → **HTTP 200**, treść `FCC-NIM-OK`. Log: `MODEL MAPPING: 'claude-sonnet-4-5' -> 'nvidia/nemotron-3-ultra-550b-a55b'` + `POST https://integrate.api.nvidia.com/v1/chat/completions "HTTP/1.1 200 OK"`. |
 | 8 | Telegram + admin | Log: `Telegram platform started (Bot API)`; powiadomienie startowe dostarczone (`messaging_managed_messages`: `out/startup`, message_id=5); wiadomość wchodząca (`in/prompt`) obsłużona do `completed`; 52 edycje statusu w UI. Panel admina: `403 "Admin UI is local-only"` dla nie-lokalnego `Host`/`Origin`, `ConnectionRefusedError` z adresu nie-pętlowego. |
 
+### Wynik z 2026-12-15 (przebieg po restarcie sandboxa + naprawa routingu)
+
+| # | Krok | Wynik rzeczywisty |
+| --- | --- | --- |
+| 1 | Środowisko | Sandbox po restarcie: `/tmp/fcc-venv` i `~/.fcc` **nie istniały** → przebudowano oba (`uv python install 3.14.10`, `uv sync --locked` do `/tmp/fcc-venv`, `ManagedConfigStore.initialize()` + `commit()` dla `~/.fcc/.env`). |
+| 2 | Konfiguracja | `~/.fcc/.env` odtworzony z `/home/user/.env` (9 kluczy) + `HOST=127.0.0.1`, `PORT=8082`, `FCC_OPEN_BROWSER=false`. **`/home/user/.env` nietknięty** — jego `PORT=3000` należy do preview ProductOS. |
+| 3 | Bind | `env HOST=127.0.0.1 PORT=8082 fcc-server --auto-started`. `/proc/net/tcp`: FCC tylko na `127.0.0.1:8082`; `0.0.0.0:3000` to preview, nie FCC. |
+| 4 | Admin | `GET /admin` → **200**; `Host: evil.example.com` → **403**; `Origin: http://evil.example.com` → **403**. |
+| 5 | `fcc-doctor` | `errors: []`; `runtime.host=127.0.0.1`, `runtime.port=8082`, `messaging_platform=telegram`; `nvidia_nim` `configured: true, referenced: true`; `model_routing.model = nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b`. |
+| 6 | Proxy → NIM | `POST http://127.0.0.1:8082/v1/messages` (`model=fable`) → **HTTP 200**, treść `PROXY-ROUTE-OK`. Log: `provider.attempt.resolved {"provider": "nvidia_nim", "outcome": "accepted"}`. |
+| 7 | **Messaging → proxy** | Realny `build_managed_claude_invocation()` + realny `claude` → **HTTP 200**, `result: MANAGED-ROUTE-OK`; log proxy: `provider.attempt.resolved provider=nvidia_nim`, `request.completed provider_id=nvidia_nim status_code=200 outcome=success`. |
+| 8 | Kontrola A/B | Bez `--settings` to samo żądanie poszło na obcy endpoint (`Bearer foreign-token`), a log proxy **delta 0**. |
+| 9 | Telegram | **Nie startuje**: token bota odrzucany przez API Botów (`401 Unauthorized` z `getMe`) → `Telegram initialization failed … InvalidToken`. Credential poza zakresem routingu; zweryfikowano ścieżkę managed niezależnie od transportu. |
+
 ### Ustalenia dodatkowe (warte zapamiętania)
 
 - **NVIDIA NIM nie udostępnia `/v1/messages`.** Hostowany katalog NIM (`GET /v1/models`,
@@ -146,6 +160,10 @@ Dwa realne wywołania, oba z realną odpowiedzią:
 - `fcc-doctor` odczytuje konfigurację z `~/.fcc/.env` **i z env procesu** — uruchomiony
   z ambient `PORT=80/HOST=::` raportuje `runtime.port=80`, `runtime.host="::"`,
   mimo że serwer nasłuchuje na 8082. Uruchamiaj `fcc-doctor` z tym samym env co serwer.
+- **Token bota Telegram może być nieaktualny.** Po restarcie sandboxa token z
+  `/home/user/.env` zwraca `401 Unauthorized` z `getMe` → platforma nie startuje
+  (`InvalidToken`). Odróżnij to od problemu routingu: `401` od Bot API to
+  credential, brak `provider.attempt.resolved` w logu proxy to routing.
 
 ## Pułapka routingu: `settings.json` bije env FCC (2026-12-15)
 
@@ -171,17 +189,116 @@ ominęło proxy.
 
 **Obejścia (przetestowane, wszystkie kończą się `provider: nvidia_nim`):**
 
-1. `--settings '{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:8082","ANTHROPIC_AUTH_TOKEN":"freecc"}}'`
-   — jawnie podany plik bije `~/.claude/settings.json`.
+1. `--settings` z podanym `env` — jawnie podany dokument bije
+   `~/.claude/settings.json`. Przyjmuje **plik** albo **JSON-a w linii**;
+   implementacja używa pliku, bo JSON w `argv` upublicznia token w `ps`.
 2. `CLAUDE_CONFIG_DIR=<katalog bez settings.json>` — izolacja od ustawień globalnych.
 3. Wrapper `claude` w `PATH`, doklejający `--settings` do argv.
 
-**Luka w zabezpieczeniach:** `_bypassing_settings()` w
-`src/free_claude_code/cli/launchers/claude.py` blokuje uruchomienie, gdy plik
-settings ustawia `ANTHROPIC_*` — ale **tylko** dla CLI `fcc-claude`. Ścieżka
-messaging (`src/free_claude_code/cli/managed/claude.py`) tego strażnika nie
-wywołuje. Plan naprawy: przenieść `_bypassing_settings` do modułu współdzielonego
-i wywołać w `build_managed_claude_invocation()`.
+**Luka w zabezpieczeniach (naprawiona 2026-12-15, patrz niżej):**
+`_bypassing_settings()` blokowała uruchomienie, gdy plik settings ustawia
+`ANTHROPIC_*` — ale **tylko** dla CLI `fcc-claude`. Ścieżka messaging
+(`src/free_claude_code/cli/managed/claude.py`) tego strażnika nie wywoływała,
+więc sesje z Telegrama omijały proxy i trafiały do providera z
+`settings.json`.
+
+## Naprawa: neutralizacja nadpisania na ścieżce messaging (2026-12-15)
+
+**Mechanizm.** Claude Code nakłada blok `env` z plików `settings.json` na
+`env` procesu, a `--settings <plik>` ma wyższy priorytet niż pliki, które czyta
+sam. Sprawdzone empirycznie na Claude Code 2.1.347 (patrz tabela semantyki
+poniżej). Dlatego ścieżka messaging **nie może** odmówić obsługi tury (nie ma
+terminala do zgłoszenia błędu) — musi nadpisanie zneutralizować.
+
+**Implementacja.**
+
+| Element | Gdzie |
+| --- | --- |
+| Moduł współdzielony | `src/free_claude_code/harnesses/claude_settings.py` |
+| Wykrywanie nadpisania | `bypassing_settings()`, `routes_requests()` |
+| Neutralizacja | `build_settings_override()`, `proxy_override_env()` |
+| Ścieżka CLI | `src/free_claude_code/cli/launchers/claude.py` — **nadal twarde odmówienie** (`LaunchError`) |
+| Ścieżka messaging | `src/free_claude_code/cli/managed/claude.py::build_managed_claude_invocation` — neutralizuje i loguje |
+| Plik override | `~/.fcc/tmp/managed/claude-session-<sha256(url)[:16]>.json` (0600, katalog 0700) |
+
+**Co robi neutralizacja.** Dla każdego klucza `env`, który kieruje ruch poza
+proxy, `--settings` ustawia wartość bezpieczną:
+
+| Klucz | Wartość w dokumencie override |
+| --- | --- |
+| `ANTHROPIC_BASE_URL` | URL proxy (`http://127.0.0.1:8082`) |
+| `ANTHROPIC_AUTH_TOKEN` | token proxy |
+| `ANTHROPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_*_MODEL` | tier modelu (`fable`) |
+| `ANTHROPIC_API_KEY`, `CLAUDE_CODE_USE_*` (przełączniki providera) | `""` (pusta = „nieustawione") |
+
+**Bezpieczeństwo.** Token proxy trafia **wyłącznie** do pliku override (0600),
+nigdy do `argv` (widoczny w `ps`) ani do logów. Plik `/root/.claude/settings.json`
+**nigdy nie jest zapisywany** — neutralizacja działa wyłącznie przez `--settings`.
+Sekcje `hooks` i `mcpServers` z pliku globalnego są przenoszone do dokumentu
+override, więc użytkownik nie traci hooków ani serwerów MCP.
+
+**Logowanie (głośne, bez sekretów).** `WARNING` w
+`free_claude_code.cli.managed.claude` — lista plików źródłowych, lista kluczy
+i ścieżka dokumentu override; **bez wartości**. Równolegle zdarzenie śledzące
+`claude_cli.settings.override` (stage `claude_cli`).
+
+**Semantyka Claude Code 2.1.347 (zmierzone, nie zgadywane).**
+
+| Zachowanie | Wynik |
+| --- | --- |
+| `--settings <plik>` vs. globalny `settings.json` | plik wygrywa (`env` per klucz) |
+| `--settings` a `hooks` z pliku globalnego | **merge** — hook globalny nadal działa |
+| Ten sam `hooks`/`mcpServers` w obu plikach | **jedno** wykonanie (brak duplikatu) |
+| `CLAUDE_CODE_USE_BEDROCK: ""` | przełącznik wyłączony (pusta wartość = „nieustawione") |
+| `ANTHROPIC_API_KEY: ""` + `ANTHROPIC_AUTH_TOKEN` | nagłówek `Bearer <token proxy>`, bez `x-api-key` |
+
+**Weryfikacja e2e (2026-12-15, sandbox po restarcie).**
+
+1. Przebudowano `/tmp/fcc-venv` (CPython 3.14.10 przez `uv`) i `~/.fcc/.env`
+   (`HOST=127.0.0.1`, `PORT=8082`); `/home/user/.env` **nie był zmieniany**
+   (port 3000 zajmuje preview ProductOS).
+2. Serwer: `env HOST=127.0.0.1 PORT=8082 fcc-server --auto-started` → nasłuch
+   wyłącznie na `127.0.0.1:8082`; `/admin` → 200, a `Host`/`Origin` spoza
+   pętli zwrotnej → 403.
+3. `fcc-doctor` → `errors: []`, `model_routing.model =
+   nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b`, `nvidia_nim` configured.
+4. **Ścieżka messaging (prawdziwy kod produkcyjny):** wywołanie
+   `build_managed_claude_invocation()` z realnym `os.environ` (globalny
+   `/root/.claude/settings.json` kieruje do MiniMax) → argv zawiera
+   `--settings /root/.fcc/tmp/managed/claude-session-….json`, token **nie**
+   jest w argv, hook `PreToolUse` z pliku globalnego jest przeniesiony do
+   override. Uruchomienie realnym `claude` → odpowiedź `MANAGED-ROUTE-OK`.
+5. **Log proxy (`~/.fcc/logs/server.log`):**
+   `provider.attempt.resolved {"provider": "nvidia_nim", "model":
+   "nvidia/nemotron-3-ultra-550b-a55b", "outcome": "accepted"}` oraz
+   `request.completed {"provider_id": "nvidia_nim", "status_code": 200,
+   "outcome": "success"}`.
+6. **Kontrola negatywna (A/B):** ten sam managed invocation **bez** `--settings`
+   (tymczasowy `CLAUDE_CONFIG_DIR` wskazujący na lokalny mock) → żądanie poszło
+   na obcy endpoint z `Authorization: Bearer foreign-token`, a **log proxy nie
+   urosł ani o jedną linię** (delta 0). To dowodzi, że samo `--settings`
+   zamyka lukę, a nie przypadek.
+
+> **Struktura logu proxy.** Plik `~/.fcc/logs/server.log` to JSON-lines, ale
+> ładunek zdarzenia siedzi w `record.extra.trace_payload` (nie w rekordzie
+> głównym). Zdarzenie `request.completed` ma z kolei `provider_id`/`model`
+> bezpośrednio w `record.extra`.
+
+**Uwaga o pierwszym żądaniu.** Pierwsze żądanie Claude Code bywa odrzucane
+przez FCC kodem `mid_conversation_system_not_supported` (HTTP 400,
+`failure_reason: invalid_request`) — to **celowe** zachowanie FCC
+(`api/inline_system_turns.py`), na które Claude Code reaguje ponowieniem bez
+sekwencji `system` w `messages`. Drugie żądanie przechodzi. To nie jest
+regresja routingu: w logu widać wtedy `provider.attempt.resolved` z
+`nvidia_nim`.
+
+**Platforma Telegram — blokada środowiskowa.** Bot token z `/home/user/.env`
+zwraca `401 Unauthorized` z samego API Botów
+(`GET /bot<token>/getMe` → `{"ok":false,"error_code":401}`), więc platforma
+Telegram nie startuje (`Telegram initialization failed … exc_type=InvalidToken`).
+To niezależny od routingu problem z ważnością credentiala; ścieżka
+`build_managed_claude_invocation` → Claude CLI → proxy → `nvidia_nim` została
+zweryfikowana niezależnie od transportu Telegrama.
 
 ## Koszt kredytów ProductOS (2026-12-15)
 

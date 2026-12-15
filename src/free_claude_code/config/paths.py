@@ -19,6 +19,7 @@ SERVER_STARTUP_LOCK_FILENAME = "server.startup.lock"
 SERVER_OWNER_LOCK_FILENAME = "server.owner.lock"
 FCC_TEMP_DIRNAME = "tmp"
 LAUNCHER_TEMP_DIRNAME = "launchers"
+MANAGED_TEMP_DIRNAME = "managed"
 CODE_STATE_DIRNAME = "code"
 FCC_DATABASE_FILENAME = "fcc.db"
 CODE_DATABASE_FILENAME = "code.db"
@@ -59,6 +60,12 @@ def launcher_temp_dir_path() -> Path:
     """Return the base directory for private native launcher configuration."""
 
     return config_dir_path() / FCC_TEMP_DIRNAME / LAUNCHER_TEMP_DIRNAME
+
+
+def managed_settings_dir_path() -> Path:
+    """Return the private directory for managed session settings documents."""
+
+    return config_dir_path() / FCC_TEMP_DIRNAME / MANAGED_TEMP_DIRNAME
 
 
 def fcc_database_path() -> Path:
