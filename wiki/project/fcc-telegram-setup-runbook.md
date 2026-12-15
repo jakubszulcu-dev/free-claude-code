@@ -146,3 +146,48 @@ Dwa realne wywołania, oba z realną odpowiedzią:
 - `fcc-doctor` odczytuje konfigurację z `~/.fcc/.env` **i z env procesu** — uruchomiony
   z ambient `PORT=80/HOST=::` raportuje `runtime.port=80`, `runtime.host="::"`,
   mimo że serwer nasłuchuje na 8082. Uruchamiaj `fcc-doctor` z tym samym env co serwer.
+
+## Pułapka routingu: `settings.json` bije env FCC (2026-12-15)
+
+**Objaw:** serwer FCC jest skonfigurowany na NVIDIA NIM (`fcc-doctor` →
+`model_routing.model = nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b`, proxy na
+`127.0.0.1:8082`), a mimo to zapytania z Telegram odpowiada **MiniMax**
+(`MiniMax-M3.1-Flash` w transkryptach sesji).
+
+**Przyczyna:** Claude Code nakłada blok `env` z plików `settings.json` **na**
+`env` procesu. `/root/.claude/settings.json` (env platformy ProductOS) zawiera
+`ANTHROPIC_BASE_URL=https://api.minimax.io/anthropic` + `ANTHROPIC_MODEL=MiniMax-M3`,
+więc nadpisuje `ANTHROPIC_BASE_URL=http://127.0.0.1:8082`, który FCC wstrzykuje
+do procesu Claude Code. Ruch modelu omija proxy.
+
+**Potwierdzenie (test A/B):** proces z `ANTHROPIC_BASE_URL=http://127.0.0.1:8082`
+i `--settings` wskazującym na mock `:8098` → mock zobaczył request, proxy FCC
+**nie**. Zatem `--settings` bije `~/.claude/settings.json`.
+
+**Metoda weryfikacji (nie ufaj nazwie modelu):** `~/.fcc/logs/server.log` —
+zdarzenia `provider.attempt.started` / `provider.attempt.resolved` z polami
+`provider` i `model`. Brak takiego zdarzenia w oknie zapytania = zapytanie
+ominęło proxy.
+
+**Obejścia (przetestowane, wszystkie kończą się `provider: nvidia_nim`):**
+
+1. `--settings '{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:8082","ANTHROPIC_AUTH_TOKEN":"freecc"}}'`
+   — jawnie podany plik bije `~/.claude/settings.json`.
+2. `CLAUDE_CONFIG_DIR=<katalog bez settings.json>` — izolacja od ustawień globalnych.
+3. Wrapper `claude` w `PATH`, doklejający `--settings` do argv.
+
+**Luka w zabezpieczeniach:** `_bypassing_settings()` w
+`src/free_claude_code/cli/launchers/claude.py` blokuje uruchomienie, gdy plik
+settings ustawia `ANTHROPIC_*` — ale **tylko** dla CLI `fcc-claude`. Ścieżka
+messaging (`src/free_claude_code/cli/managed/claude.py`) tego strażnika nie
+wywołuje. Plan naprawy: przenieść `_bypassing_settings` do modułu współdzielonego
+i wywołać w `build_managed_claude_invocation()`.
+
+## Koszt kredytów ProductOS (2026-12-15)
+
+Zapytania modelowe **nie** kosztują kredytów. Pomiar: pojedynczy bezpośredni
+request do NIM oraz pojedynczy przebieg CLI — saldo bez zmian (131 dostępnych /
+69 użytych). Wzrost kredytów pochodzi z kategorii `Sandbox time` (czas pracy
+sandboxu) i `Agent runs` (przebiegi agenta ProductOS). Naliczanie jest
+**asynchroniczne** — stan pojawia się z opóźnieniem rzędu minut, więc nie
+wnioskuj o koszcie zapytania z salda od razu po nim.

@@ -17,3 +17,6 @@ llama_cache
 /test-results/
 .vscode
 /src/free_claude_code/assets/macos/fcc-desktop-*
+
+# Gateway MCP config carries a Bearer token - never commit it
+.mcp.json
