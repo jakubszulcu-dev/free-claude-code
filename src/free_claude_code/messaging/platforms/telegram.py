@@ -19,6 +19,7 @@ from ..voice import Transcriber, VoiceCancellationResult
 from .ports import InboundMessageHandler
 from .telegram_inbound import (
     is_allowed_telegram_user,
+    parse_allowed_user_ids,
     telegram_text_message_from_update,
     telegram_voice_request_from_update,
 )
@@ -51,7 +52,7 @@ class TelegramRuntime:
     def __init__(
         self,
         bot_token: str | None = None,
-        allowed_user_id: str | None = None,
+        allowed_user_ids: str | None = None,
         *,
         telegram_proxy_url: str | None = None,
         limiter: MessagingRateLimiter,
@@ -65,11 +66,11 @@ class TelegramRuntime:
             )
 
         self.bot_token = bot_token
-        self.allowed_user_id = allowed_user_id
+        self.allowed_user_ids = parse_allowed_user_ids(allowed_user_ids)
         self.telegram_proxy_url = telegram_proxy_url
         if not self.bot_token:
             logger.warning("TELEGRAM_BOT_TOKEN not set")
-        if not self.allowed_user_id:
+        if not self.allowed_user_ids:
             logger.warning(
                 "ALLOWED_TELEGRAM_USER_ID not set; the Telegram bot will ignore everyone"
             )
@@ -262,7 +263,7 @@ class TelegramRuntime:
             update.message
             and update.effective_user
             and is_allowed_telegram_user(
-                str(update.effective_user.id), self.allowed_user_id
+                str(update.effective_user.id), self.allowed_user_ids
             )
         ):
             await update.message.reply_text("👋 Hello! I am the Claude Code Proxy Bot.")
@@ -273,7 +274,7 @@ class TelegramRuntime:
     ) -> None:
         incoming = telegram_text_message_from_update(
             update,
-            allowed_user_id=self.allowed_user_id,
+            allowed_user_ids=self.allowed_user_ids,
             log_raw_messaging_content=self._log_raw_messaging_content,
         )
         if incoming is None or self._message_handler is None:

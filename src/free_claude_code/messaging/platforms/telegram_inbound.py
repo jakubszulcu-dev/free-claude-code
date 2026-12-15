@@ -1,5 +1,6 @@
 """Telegram inbound event normalization."""
 
+from collections.abc import Collection
 from pathlib import Path
 
 from loguru import logger
@@ -11,15 +12,29 @@ from ..rendering.markdown import TELEGRAM_MARKDOWN_V2
 from .voice_flow import VoiceNoteRequest, audio_suffix_from_metadata
 
 
-def is_allowed_telegram_user(user_id: str, allowed_user_id: str | None) -> bool:
-    """Accept only the configured user. Without one, accept nobody."""
-    return allowed_user_id is not None and user_id == allowed_user_id.strip()
+def parse_allowed_user_ids(raw: str | None) -> tuple[str, ...]:
+    """Parse comma-separated Telegram user IDs, keeping configuration order."""
+    if not raw or not raw.strip():
+        return ()
+    ordered: dict[str, None] = {}
+    for part in raw.split(","):
+        user_id = part.strip()
+        if user_id:
+            ordered.setdefault(user_id, None)
+    return tuple(ordered)
+
+
+def is_allowed_telegram_user(
+    user_id: str, allowed_user_ids: Collection[str]
+) -> bool:
+    """Accept only configured users. Without one, accept nobody."""
+    return bool(allowed_user_ids) and user_id in allowed_user_ids
 
 
 def telegram_text_message_from_update(
     update: Update,
     *,
-    allowed_user_id: str | None,
+    allowed_user_ids: Collection[str],
     log_raw_messaging_content: bool,
 ) -> IncomingMessage | None:
     """Normalize a Telegram text update into an incoming message."""
@@ -33,7 +48,7 @@ def telegram_text_message_from_update(
 
     user_id = str(update.effective_user.id)
     chat_id = str(update.effective_chat.id)
-    if not is_allowed_telegram_user(user_id, allowed_user_id):
+    if not is_allowed_telegram_user(user_id, allowed_user_ids):
         logger.warning("Unauthorized access attempt from {}", user_id)
         return None
 
@@ -84,7 +99,7 @@ def telegram_voice_request_from_update(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
     *,
-    allowed_user_id: str | None,
+    allowed_user_ids: Collection[str],
 ) -> VoiceNoteRequest | None:
     """Normalize a Telegram voice update into a voice-note request."""
     message = update.message
@@ -99,7 +114,7 @@ def telegram_voice_request_from_update(
         return None
 
     user_id = str(effective_user.id)
-    if not is_allowed_telegram_user(user_id, allowed_user_id):
+    if not is_allowed_telegram_user(user_id, allowed_user_ids):
         logger.warning("Unauthorized voice access attempt from {}", user_id)
         return None
 
