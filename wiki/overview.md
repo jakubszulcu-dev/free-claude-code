@@ -1,27 +1,24 @@
 ---
 type: overview
-status: active
-updatedAt: 2026-12-15T00:00:00Z
-tags: [free-claude-code, telegram, routing, owner-only]
 scope: project
-related: [project/entity-telegram-allow-list.md, project/entity-claude-settings-routing.md, agents/ideation/output.md]
+status: active
+createdAt: 2026-12-15T00:00:00Z
+updatedAt: 2026-12-15T10:48:00Z
+tags: [overview]
+related: [product-concept.md, entity-telegram-allow-list.md, entity-claude-settings-routing.md]
 ---
 
 # Overview
 
-free-claude-code is a local proxy that lets coding agents use the owner's
-OpenAI-compatible providers. The product concept is intentionally narrow: one
-owner talks to a locally running coding agent from Telegram, while execution,
-provider credentials and routing remain on the owner's machine.
-
-The verified Telegram gate accepts a comma-separated list of numeric user IDs
-but fails closed; the current owner-only deployment uses one ID. When a
-`settings.json` would route managed traffic around the proxy, the Telegram path
-uses a private `--settings` document to neutralize the override for that session,
-the direct CLI path hard-fails, and the platform settings file is never edited.
-
-The next candidate priorities are explicit repository/session control,
-default-deny remote approvals, and Telegram-native status and recovery. The
-canonical concept is in [the ideation brief](agents/ideation/output.md); verified
-implementation detail lives in the [Telegram allow-list](project/entity-telegram-allow-list.md)
-and [settings-routing](project/entity-claude-settings-routing.md) pages.
+free-claude-code is a local proxy that puts coding agents on OpenAI-compatible
+providers, run as an owner-operated tool rather than a product with an
+audience. The confirmed concept: one person — the owner — sends work from
+Telegram, the agent runs locally, and model traffic goes through the owner's
+own provider and never through Claude's API. The concept brief
+(`wiki/agents/ideation/output.md`) documents what works today — the
+comma-separated Telegram allow-list (fail-closed) and the `settings.json`
+routing fix, where the managed path neutralizes the platform's override via a
+private `--settings` document while the CLI path hard-fails and the platform's
+own file is never edited — and ranks the next three features: repository and
+session control from Telegram, remote approval and execution safety, and
+Telegram-native status and recovery.

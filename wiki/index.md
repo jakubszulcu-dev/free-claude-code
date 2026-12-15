@@ -1,3 +1,13 @@
+---
+type: index
+scope: project
+status: active
+createdAt: 2026-12-15T00:00:00Z
+updatedAt: 2026-12-15T10:48:00Z
+tags: [index]
+related: [product-concept.md, entity-telegram-allow-list.md, entity-claude-settings-routing.md]
+---
+
 # Wiki index
 
 Catalog of the pages in this wiki. Detail lives in `project/`, durable facts in
@@ -5,6 +15,8 @@ Catalog of the pages in this wiki. Detail lives in `project/`, durable facts in
 
 ## Entities
 
+- [free-claude-code — product concept](project/product-concept.md) — name,
+  primary user, core loop, boundaries, and the next three features to build.
 - [Telegram allow-list](project/entity-telegram-allow-list.md) — who may drive
   the Telegram bot; comma-separated `ALLOWED_TELEGRAM_USER_ID`, fail closed.
 - [Claude Code settings routing](project/entity-claude-settings-routing.md) —
@@ -21,6 +33,9 @@ Catalog of the pages in this wiki. Detail lives in `project/`, durable facts in
 
 ## Decisions
 
+- Product identity locked: **free-claude-code** (no rename), owner-only
+  audience, Telegram-to-local-agent core loop, no monetization — see
+  [product concept](project/product-concept.md).
 - Routing `settings.json` obsługuje osobno dla każdej powierzchni FCC:
   CLI `fcc-claude` **odmawia** (jest terminal do zgłoszenia), ścieżka
   messaging **neutralizuje** (nie ma terminala) — wspólna polityka w
@@ -28,13 +43,36 @@ Catalog of the pages in this wiki. Detail lives in `project/`, durable facts in
 
 ## Open Questions
 
-- None yet. The Telegram transport, the routing fix and the NVIDIA NIM provider
-  are all verified end-to-end (Telegram → Claude Code → FCC proxy → NIM).
+- Seven logged in `wiki/agents/ideation/open-questions.md` — repository
+  selection without traversal, unattended/approval/deny split for local
+  actions, new-session vs. continuation, approval message content, in-flight
+  turns on delivery failure, bot-initiated recovery, local retention.
 
 ## Assumptions
 
-- None yet.
+- Monetization is out of scope: owner-operated working tool, not a commercial
+  offering.
+- Near-term value comes from control, recoverability and execution safety
+  rather than broader multi-user collaboration.
 
 ## Sessions
 
 - None yet.
+
+## Files available under /home/user/wiki/project/
+- entity-claude-settings-routing.md
+- entity-telegram-allow-list.md
+- fcc-telegram-setup-runbook.md
+- product-concept.md
+
+## Files available under /home/user/wiki/agents/
+- productos/output.md
+- ideation/output.md
+- ideation/open-questions.md
+
+## Code Wiki (codebase context — generated from linked GitHub repos, read via read_file)
+Structured documentation of the project's codebase. Read overview.md first, drill into modules/ for details:
+- /home/user/wiki/codebase/free-claude-code/data-model.md
+- /home/user/wiki/codebase/free-claude-code/diagrams.md
+- /home/user/wiki/codebase/free-claude-code/overview.md
+- /home/user/wiki/codebase/free-claude-code/patterns.md

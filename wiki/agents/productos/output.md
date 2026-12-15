@@ -1,7 +1,7 @@
 ---
 title: ProductOS Progress Log
 stage: develop
-updated: 2026-12-15T10:02Z
+updated: 2026-12-15T11:10Z
 ---
 
 # ProductOS Progress Log
@@ -68,3 +68,36 @@ keeps its existing hard fail. Non-routing settings (hooks, MCP) must survive the
 implementation, pytest + ruff + pyrefly green, venv and `~/.fcc` rebuild, server restart
 on `127.0.0.1:8082`, and a real Telegram message whose proxy log shows
 `provider.attempt.resolved` with provider `nvidia_nim`.
+
+## 2026-12-15T11:10Z — "Run": stack re-verified after the 10:46Z sandbox boot
+
+**Reading taken.** A single-word request, so the state was read before acting. Every
+earlier deliverable is in place and committed: the Telegram allow-list (07:04Z), the
+runbook execution (08:05Z), the routing fix and its end-to-end proof (10:30Z), and the
+concept brief (10:47Z). What was missing is a run *in the current environment*: the
+sandbox re-booted at 10:46:56Z, and a boot is precisely what takes `/tmp/fcc-venv` and
+`~/.fcc` with it. The last verification predates that boot.
+
+**State confirmed by inspection.** `wiki/stage.md` now reads `develop` (recreated, so the
+stage marker is no longer falling back to `ideation`). The routing fix is present in the
+tree: `bypassing_settings()` lives in `src/free_claude_code/harnesses/claude_settings.py`
+and `cli/managed/claude.py::build_managed_claude_invocation` calls
+`build_settings_override()`, appending `--settings <path>` and logging the neutralization
+loudly — the CLI path keeps its hard fail. The proxy was answering on
+`http://127.0.0.1:8082/admin` at 11:09Z, so the server is up.
+
+**Dispatched.** One Full-Stack Engineer run covering: repair the toolchain and config home
+if the boot took them; launch strictly as `env HOST=127.0.0.1 PORT=8082 fcc-server
+--auto-started`; admin 200 locally and 403 for spoofed Host/Origin; `fcc-doctor` with the
+server's env reporting no errors; a real `/v1/messages` request; and routing proven from
+`~/.fcc/logs/server.log` via `provider.attempt.resolved` with `provider=nvidia_nim` — a
+model name is not evidence. ruff / pyrefly / pytest run for the health signal, with the
+six pre-existing admin and configuration-snapshot failures reported rather than fixed.
+
+**Open item found, not yet actioned.** `orion-health-monitor/` sits untracked in the
+working tree: only `src/orion_health_monitor/__init__.py` and an empty `tests/`. Its
+docstring describes a diagnostic module for FCC — server availability, NVIDIA NIM API,
+Telegram connection, CPU/RAM/disk, uptime, GitHub API, recent system errors without
+secrets. Nothing references it and no implementation exists. It is the obvious next
+build, and it overlaps feature 3 of the concept brief (Telegram-native status and
+recovery).

@@ -286,6 +286,12 @@ i ścieżka dokumentu override; **bez wartości**. Równolegle zdarzenie śledz�
 > ładunek zdarzenia siedzi w `record.extra.trace_payload` (nie w rekordzie
 > głównym). Zdarzenie `request.completed` ma z kolei `provider_id`/`model`
 > bezpośrednio w `record.extra`.
+>
+> ⚠️ **Log jest rotowany przy każdym starcie serwera.** `server.log` jest
+> obcinany, a poprzednia wersja zostaje jako
+> `server.<YYYY-MM-DD>_<HH-MM-SS>_<pid>.log` w `~/.fcc/logs/`. Dowód z okresu
+> sprzed ostatniego restartu leży w pliku zrotowanym — przy weryfikacji
+> sprawdź oba.
 
 **Uwaga o pierwszym żądaniu.** Pierwsze żądanie Claude Code bywa odrzucane
 przez FCC kodem `mid_conversation_system_not_supported` (HTTP 400,
@@ -339,3 +345,75 @@ request do NIM oraz pojedynczy przebieg CLI — saldo bez zmian (131 dostępnych
 sandboxu) i `Agent runs` (przebiegi agenta ProductOS). Naliczanie jest
 **asynchroniczne** — stan pojawia się z opóźnieniem rzędu minut, więc nie
 wnioskuj o koszcie zapytania z salda od razu po nim.
+
+## Przebieg weryfikacji live (2026-12-15, 11:14–11:25 UTC)
+
+Stan środowiska: `/tmp/fcc-venv` i `~/.fcc` **obecne** → przebudowa nie była
+potrzebna. Serwer zatrzymany i uruchomiony ponownie w formie
+`env HOST=127.0.0.1 PORT=8082 fcc-server --auto-started` (ambient `HOST=::`,
+`PORT=80` obecne — forma jawna jest obowiązkowa).
+
+| # | Polecenie | Oczekiwany | Wynik |
+| --- | --- | --- | --- |
+| 1 | `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8082/admin` | 200 | **200** |
+| 2 | `curl … -H 'Host: evil.example.com' http://127.0.0.1:8082/admin` | 403 | **403** |
+| 3 | `curl … -H 'Origin: http://evil.example.com' http://127.0.0.1:8082/admin` | 403 | **403** |
+| 4 | `/proc/net/tcp` + mapa inode→PID | tylko `127.0.0.1:8082` | **127.0.0.1:8082** (pid FCC); `0.0.0.0:3000` = preview, `:8080` = `sandbox-api`, `:9223`/`:53183` = przeglądarka |
+| 5 | `env HOST=127.0.0.1 PORT=8082 fcc-doctor` | `errors: []` | **`errors: []`**, `host=127.0.0.1`, `port=8082`, `telegram_users={configured: true, allowed_count: 1}`, `nvidia_nim` configured+referenced |
+| 6 | `POST http://127.0.0.1:8082/v1/messages` (`model=fable`) | 200 | **200** |
+| 7 | log proxy | `provider.attempt.resolved` → `nvidia_nim` | **potwierdzone** (patrz niżej) |
+| 8 | platforma Telegram | started | **started** 11:14:52 (`Telegram platform started (Bot API)`) |
+| 9 | tura messaging | nadpisanie zneutralizowane | **potwierdzone** 10:47:27–10:47:28 (tura `message_id=23`) |
+
+**Dowód routingu z logu proxy** (okno 11:15:28, `server.log`):
+
+```
+11:15:28.147  MODEL MAPPING: 'fable' -> 'nvidia/nemotron-3-ultra-550b-a55b'
+11:15:28.152  provider.attempt.started    provider=nvidia_nim model=nvidia/nemotron-3-ultra-550b-a55b
+11:15:28.177  connect_tcp.started          host='integrate.api.nvidia.com' port=443
+11:15:28.462  HTTP Request: POST https://integrate.api.nvidia.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:15:28.644  provider.attempt.resolved    provider=nvidia_nim outcome=accepted
+11:15:29.272  request.completed            provider_id=nvidia_nim status=200 outcome=success
+```
+
+**Tura messaging (realne wiadomości Telegram, `server.log`):**
+
+```
+10:47:27.580  TELEGRAM_MSG: chat_id=5007505869 message_id=23
+10:47:28.122  WARNING  Managed Claude session: … would send requests past the FCC proxy;
+              overriding them for this session. sources=/root/.claude/settings.json:
+              ANTHROPIC_BASE_URL, ANTHROPIC_MODEL, ANTHROPIC_AUTH_TOKEN
+10:47:37.088  provider.attempt.resolved    provider=nvidia_nim model=nvidia/nemotron-3-ultra-550b-a55b
+10:47:47.052  request.completed            provider_id=nvidia_nim status=200 outcome=success
+              (kolejne provider.attempt.resolved / request.completed = kolejne kroki zadania, każdy na nvidia_nim)
+```
+
+Wcześniejsze tury (`message_id` 9, 10, 11, 19, 21) leżą w pliku zrotowanym
+`server.2026-12-15_10-40-58_404450.log`.
+
+**Testy.** `ruff format --check` → `994 files already formatted`; `ruff check` →
+`All checks passed!`; `pyrefly check --python-interpreter-path
+/tmp/fcc-venv/bin/python` → `0 diagnostics`; `pytest` → **11922 passed, 6 failed,
+18 skipped**.
+
+Sześć porażek to **pre-existing** — identyczne na czystym upstreamie `2c16a8b`
+sprawdzonym w odseparowanym worktree: `test_admin.py`
+(`test_admin_ignores_retired_request_settings_and_preserves_saved_values` ×2,
+`test_pending_restart_survives_later_apply` ×2),
+`tests/runtime/test_configuration.py::test_reads_are_fresh_read_only_snapshots`,
+`tests/config/test_admin_api_keys.py::test_commit_rejects_other_prepared_write_and_preserves_newer_settings`.
+Nie naprawiane — zgodnie z ustaleniem.
+
+**Siódmy porażek, który się pojawił i został naprawiony (2026-12-15).**
+`tests/scripts/test_ci_scripts.py::test_ci_sh_suppression_only_does_not_require_uv`
+padł, bo `scripts/ci.sh --only suppressions` przeszukuje **cały working tree**,
+a w katalogu repozytorium leżał cache obcego narzędzia:
+`.codex/plugins/cache/openai-curated-remote/**` (utworzony o 10:46 przez sesję
+Codex CLI uruchomioną w `/home/user`; wykluczony z gita przez
+`.git/info/exclude`, ale nie z grepa). Skrypt CI skanował cudzy kod
+vendored i zgłaszał fałszywe naruszenie. Naprawa: wykluczenie `.codex`,
+`node_modules` i `.next` ze skanu w `scripts/ci.sh` i `scripts/ci.ps1`
+(gitowna część repozytorium — `src/`, `tests/`, `scripts/`, `e2e/`, `smoke/` —
+miała 0 trafień przed i po zmianie). Weryfikacja, że strażnik nadal działa:
+posadzony `# type: ignore` w źródle repo daje `exit=1` i wypisuje linię, po
+usunięciu `exit=0`.
