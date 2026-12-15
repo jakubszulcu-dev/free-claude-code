@@ -185,7 +185,7 @@ class MessagingService:
         settings = self.settings
         return MessagingPlatformOptions(
             telegram_bot_token=settings.telegram_bot_token,
-            allowed_telegram_user_id=settings.allowed_telegram_user_id,
+            allowed_telegram_user_ids=settings.allowed_telegram_user_ids,
             telegram_proxy_url=settings.telegram_proxy_url,
             discord_bot_token=settings.discord_bot_token,
             allowed_discord_channels=settings.allowed_discord_channels,

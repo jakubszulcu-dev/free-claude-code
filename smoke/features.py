@@ -399,6 +399,7 @@ FEATURE_INVENTORY: tuple[FeatureCoverage, ...] = (
         (
             "tests/messaging/test_discord_platform.py",
             "tests/messaging/test_telegram.py",
+            "tests/messaging/test_telegram_access.py",
             "tests/messaging/test_limiter.py",
             "tests/messaging/test_platform_outbox.py",
             "tests/runtime/test_application_runtime.py",
@@ -662,7 +663,11 @@ FEATURE_INVENTORY: tuple[FeatureCoverage, ...] = (
     FeatureCoverage(
         "config_env_precedence",
         "Managed config, process env, and one-time legacy import are deterministic",
-        ("tests/config/test_config.py", "tests/config/test_env_migrations.py"),
+        (
+            "tests/config/test_config.py",
+            "tests/config/test_env_migrations.py",
+            "tests/config/test_admin_manifest.py",
+        ),
         (),
         ("test_env_precedence_e2e",),
         ("config",),

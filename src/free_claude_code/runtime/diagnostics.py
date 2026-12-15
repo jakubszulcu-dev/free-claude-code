@@ -87,7 +87,7 @@ WEB_FIELDS = (
 EXCLUDED_FIELDS = {
     "proxy_auth_token",
     "telegram_bot_token",
-    "allowed_telegram_user_id",
+    "allowed_telegram_user_ids",
     "discord_bot_token",
     "allowed_discord_channels",
     "allowed_dir",
@@ -139,6 +139,16 @@ def _url_summary(value: str | None) -> dict[str, Any]:
     return {"configured": bool(value), "origin": origin}
 
 
+def telegram_user_summary(settings: Settings) -> dict[str, Any]:
+    """Summarize the Telegram allow-list without exposing user IDs."""
+    from free_claude_code.messaging.platforms.telegram_inbound import (
+        parse_allowed_user_ids,
+    )
+
+    user_ids = parse_allowed_user_ids(settings.allowed_telegram_user_ids)
+    return {"configured": bool(user_ids), "allowed_count": len(user_ids)}
+
+
 def settings_report(settings: Settings, accounts: dict[str, str]) -> dict[str, Any]:
     referenced = referenced_provider_ids(settings)
     providers: dict[str, JsonObject] = {}
@@ -174,6 +184,7 @@ def settings_report(settings: Settings, accounts: dict[str, str]) -> dict[str, A
         }
     runtime = {name: getattr(settings, name) for name in RUNTIME_FIELDS}
     runtime["telegram_proxy"] = _url_summary(settings.telegram_proxy_url)
+    runtime["telegram_users"] = telegram_user_summary(settings)
     return {
         "providers": providers,
         "runtime": runtime,
@@ -375,6 +386,13 @@ def collect_report() -> dict[str, Any]:
                 errors.append(
                     {"section": f"integrations.{name}", "code": "unavailable"}
                 )
+        if (
+            settings.messaging_platform == "telegram"
+            and not telegram_user_summary(settings)["configured"]
+        ):
+            errors.append(
+                {"section": "messaging.telegram_users", "code": "no_allowed_users"}
+            )
     if configuration["status"] != "available":
         errors.append({"section": "configuration", "code": configuration["status"]})
     report["harnesses"] = harness_report()

@@ -14,7 +14,7 @@ class MessagingPlatformOptions:
     """Typed wiring from app settings into messaging platform runtimes."""
 
     telegram_bot_token: str | None = None
-    allowed_telegram_user_id: str | None = None
+    allowed_telegram_user_ids: str | None = None
     telegram_proxy_url: str | None = None
     discord_bot_token: str | None = None
     allowed_discord_channels: str | None = None
@@ -43,6 +43,7 @@ def create_messaging_components(
             return None
 
         from .telegram import TelegramRuntime
+        from .telegram_inbound import parse_allowed_user_ids
 
         limiter = MessagingRateLimiter(
             rate_limit=opts.messaging_rate_limit,
@@ -51,19 +52,20 @@ def create_messaging_components(
         )
         runtime = TelegramRuntime(
             bot_token=bot_token,
-            allowed_user_id=opts.allowed_telegram_user_id,
+            allowed_user_ids=opts.allowed_telegram_user_ids,
             telegram_proxy_url=opts.telegram_proxy_url,
             limiter=limiter,
             transcriber=opts.transcriber,
             log_raw_messaging_content=opts.log_raw_messaging_content,
             log_api_error_tracebacks=opts.log_api_error_tracebacks,
         )
+        allowed_user_ids = parse_allowed_user_ids(opts.allowed_telegram_user_ids)
         startup_notice = (
             MessagingStartupNotice(
-                chat_id=opts.allowed_telegram_user_id,
+                chat_id=allowed_user_ids[0],
                 transport_label="Bot API",
             )
-            if opts.allowed_telegram_user_id
+            if allowed_user_ids
             else None
         )
         return MessagingPlatformComponents(

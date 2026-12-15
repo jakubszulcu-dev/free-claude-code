@@ -36,7 +36,7 @@ class TestCreateMessagingComponents:
                 "telegram",
                 MessagingPlatformOptions(
                     telegram_bot_token="test_token",
-                    allowed_telegram_user_id="12345",
+                    allowed_telegram_user_ids="12345",
                     telegram_proxy_url="socks5://127.0.0.1:1080",
                     transcriber=transcriber,
                     messaging_rate_limit=7,
@@ -59,7 +59,7 @@ class TestCreateMessagingComponents:
         )
         runtime_cls.assert_called_once_with(
             bot_token="test_token",
-            allowed_user_id="12345",
+            allowed_user_ids="12345",
             telegram_proxy_url="socks5://127.0.0.1:1080",
             limiter=limiter,
             transcriber=transcriber,
@@ -71,6 +71,77 @@ class TestCreateMessagingComponents:
         """Return None when no bot_token for Telegram."""
         result = create_messaging_components("telegram")
         assert result is None
+
+    def test_telegram_startup_notice_uses_the_first_allowed_user(self) -> None:
+        """The startup greeting goes to the first user of the allow-list."""
+        mock_runtime = MagicMock()
+        mock_runtime.name = "telegram"
+        mock_runtime.outbound = MagicMock()
+        limiter = MagicMock()
+        with (
+            patch(
+                "free_claude_code.messaging.platforms.factory.MessagingRateLimiter",
+                return_value=limiter,
+            ),
+            patch(
+                "free_claude_code.messaging.platforms.telegram.TELEGRAM_AVAILABLE", True
+            ),
+            patch(
+                "free_claude_code.messaging.platforms.telegram.TelegramRuntime",
+                return_value=mock_runtime,
+            ) as runtime_cls,
+        ):
+            result = create_messaging_components(
+                "telegram",
+                MessagingPlatformOptions(
+                    telegram_bot_token="test_token",
+                    allowed_telegram_user_ids=" 111 , 222 ",
+                ),
+            )
+
+        assert result is not None
+        assert result.startup_notice == MessagingStartupNotice(
+            chat_id="111",
+            transport_label="Bot API",
+        )
+        runtime_cls.assert_called_once_with(
+            bot_token="test_token",
+            allowed_user_ids=" 111 , 222 ",
+            telegram_proxy_url=None,
+            limiter=limiter,
+            transcriber=None,
+            log_raw_messaging_content=False,
+            log_api_error_tracebacks=False,
+        )
+
+    def test_telegram_without_allowed_users_has_no_startup_notice(self) -> None:
+        """Nobody is allowed, so there is no chat to greet."""
+        mock_runtime = MagicMock()
+        mock_runtime.name = "telegram"
+        mock_runtime.outbound = MagicMock()
+        with (
+            patch(
+                "free_claude_code.messaging.platforms.factory.MessagingRateLimiter",
+                return_value=MagicMock(),
+            ),
+            patch(
+                "free_claude_code.messaging.platforms.telegram.TELEGRAM_AVAILABLE", True
+            ),
+            patch(
+                "free_claude_code.messaging.platforms.telegram.TelegramRuntime",
+                return_value=mock_runtime,
+            ),
+        ):
+            result = create_messaging_components(
+                "telegram",
+                MessagingPlatformOptions(
+                    telegram_bot_token="test_token",
+                    allowed_telegram_user_ids="   ",
+                ),
+            )
+
+        assert result is not None
+        assert result.startup_notice is None
 
     def test_telegram_empty_token(self) -> None:
         """Return None when bot_token is empty string."""

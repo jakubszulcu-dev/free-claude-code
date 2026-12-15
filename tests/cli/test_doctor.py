@@ -252,6 +252,73 @@ def test_all_settings_have_an_explicit_reporting_policy() -> None:
     assert diagnostics.classified_settings() == set(Settings.model_fields)
 
 
+def _no_integrations(settings: Settings) -> JsonObject:
+    """Stand in for integration probing that needs no local tools."""
+    return {}
+
+
+def test_telegram_allow_list_summary_counts_users_without_exposing_them() -> None:
+    settings = settings_from_env({"ALLOWED_TELEGRAM_USER_ID": "111111111,222222222"})
+
+    result = diagnostics.settings_report(settings, {})
+
+    assert result["runtime"]["telegram_users"] == {
+        "configured": True,
+        "allowed_count": 2,
+    }
+    encoded = json.dumps(result)
+    assert "111111111" not in encoded
+    assert "222222222" not in encoded
+
+
+def test_doctor_flags_a_telegram_platform_without_allowed_users(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = ManagedConfigStore()
+    store.initialize({})
+    store.commit(dict(store.read({}).managed) | {"MESSAGING_PLATFORM": "telegram"})
+    monkeypatch.setattr(diagnostics, "harness_report", lambda: {})
+    monkeypatch.setattr(diagnostics, "integration_report", _no_integrations)
+
+    report = diagnostics.collect_report()
+
+    assert report["runtime"]["telegram_users"] == {
+        "configured": False,
+        "allowed_count": 0,
+    }
+    assert {
+        "section": "messaging.telegram_users",
+        "code": "no_allowed_users",
+    } in report["errors"]
+
+
+def test_doctor_reports_no_allow_list_error_when_a_user_is_allowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = ManagedConfigStore()
+    store.initialize({})
+    store.commit(
+        dict(store.read({}).managed)
+        | {
+            "MESSAGING_PLATFORM": "telegram",
+            "ALLOWED_TELEGRAM_USER_ID": "111111111,222222222",
+        }
+    )
+    monkeypatch.setattr(diagnostics, "harness_report", lambda: {})
+    monkeypatch.setattr(diagnostics, "integration_report", _no_integrations)
+
+    report = diagnostics.collect_report()
+
+    assert report["runtime"]["telegram_users"] == {
+        "configured": True,
+        "allowed_count": 2,
+    }
+    assert {
+        "section": "messaging.telegram_users",
+        "code": "no_allowed_users",
+    } not in report["errors"]
+
+
 def test_collection_does_not_initialize_or_expose_validation_input(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

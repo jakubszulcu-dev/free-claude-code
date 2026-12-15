@@ -19,7 +19,7 @@ def _limiter_mock() -> MagicMock:
 
 def _telegram_runtime(
     bot_token: str | None = None,
-    allowed_user_id: str | None = None,
+    allowed_user_ids: str | None = None,
     *,
     telegram_proxy_url: str | None = None,
     limiter: MagicMock | None = None,
@@ -31,7 +31,7 @@ def _telegram_runtime(
 
     return TelegramRuntime(
         bot_token,
-        allowed_user_id,
+        allowed_user_ids,
         limiter=limiter or _limiter_mock(),
         transcriber=transcriber,
         telegram_proxy_url=telegram_proxy_url,
@@ -420,7 +420,7 @@ async def test_on_start_command_replies_and_forwards() -> None:
     with patch(
         "free_claude_code.messaging.platforms.telegram.TELEGRAM_AVAILABLE", True
     ):
-        platform = _telegram_runtime(bot_token="t", allowed_user_id="12345")
+        platform = _telegram_runtime(bot_token="t", allowed_user_ids="12345")
         with patch.object(
             platform, "_on_telegram_message", new_callable=AsyncMock
         ) as mock_msg:
@@ -438,7 +438,7 @@ async def test_on_telegram_message_handler_error_sends_error_message() -> None:
     with patch(
         "free_claude_code.messaging.platforms.telegram.TELEGRAM_AVAILABLE", True
     ):
-        platform = _telegram_runtime(bot_token="t", allowed_user_id="123")
+        platform = _telegram_runtime(bot_token="t", allowed_user_ids="123")
         with patch.object(
             platform.outbound, "send_message", new_callable=AsyncMock
         ) as mock_send:
@@ -468,7 +468,7 @@ async def test_telegram_start_retries_on_network_error(
     ):
         limiter = _limiter_mock()
         platform = _telegram_runtime(
-            bot_token="token", allowed_user_id=None, limiter=limiter
+            bot_token="token", allowed_user_ids=None, limiter=limiter
         )
 
         monkeypatch.setattr(asyncio, "sleep", AsyncMock())
@@ -497,7 +497,7 @@ async def test_telegram_polling_retry_does_not_restart_running_application(
     ):
         limiter = _limiter_mock()
         platform = _telegram_runtime(
-            bot_token="token", allowed_user_id=None, limiter=limiter
+            bot_token="token", allowed_user_ids=None, limiter=limiter
         )
 
         monkeypatch.setattr(asyncio, "sleep", AsyncMock())
@@ -578,7 +578,7 @@ async def test_on_telegram_message_non_text_update_ignored() -> None:
     with patch(
         "free_claude_code.messaging.platforms.telegram.TELEGRAM_AVAILABLE", True
     ):
-        platform = _telegram_runtime(bot_token="t", allowed_user_id="123")
+        platform = _telegram_runtime(bot_token="t", allowed_user_ids="123")
         handler = AsyncMock()
         platform.on_message(handler)
 

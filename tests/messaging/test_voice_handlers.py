@@ -27,7 +27,7 @@ def telegram_platform():
     ):
         platform = TelegramRuntime(
             bot_token="test_token",
-            allowed_user_id="12345",
+            allowed_user_ids="12345",
             limiter=MagicMock(),
             transcriber=transcriber,
         )
@@ -42,7 +42,7 @@ async def test_telegram_voice_disabled_sends_reply() -> None:
     ):
         telegram_platform = TelegramRuntime(
             bot_token="test_token",
-            allowed_user_id="12345",
+            allowed_user_ids="12345",
             limiter=MagicMock(),
             transcriber=None,
         )

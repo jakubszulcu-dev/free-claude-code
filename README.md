@@ -494,8 +494,9 @@ in **Admin UI → Messaging**, then click **Apply**.
 2. Get your numeric user ID from [@userinfobot](https://t.me/userinfobot).
    In groups, grant the bot permission to delete messages.
 3. Set **Messaging Platform** to **telegram**.
-4. Enter **Telegram Bot Token**, **Allowed Telegram User ID**, and an absolute **Allowed Directory**.
-   The bot ignores everyone until the user ID is set.
+4. Enter **Telegram Bot Token**, **Allowed Telegram User IDs**, and an absolute **Allowed Directory**.
+   The bot ignores everyone until the user ID is set. List several IDs, separated
+   by commas, to let more than one person drive it.
 5. Apply the settings and restart the server if requested.
 
 </details>

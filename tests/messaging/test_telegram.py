@@ -26,7 +26,7 @@ def _limiter_mock() -> MagicMock:
 
 def _telegram_runtime(
     bot_token: str | None = None,
-    allowed_user_id: str | None = None,
+    allowed_user_ids: str | None = None,
     *,
     telegram_proxy_url: str | None = None,
     limiter: MagicMock | None = None,
@@ -36,7 +36,7 @@ def _telegram_runtime(
 ) -> TelegramRuntime:
     return TelegramRuntime(
         bot_token,
-        allowed_user_id,
+        allowed_user_ids,
         limiter=limiter or _limiter_mock(),
         transcriber=transcriber,
         telegram_proxy_url=telegram_proxy_url,
@@ -50,7 +50,7 @@ def telegram_platform():
     with patch(
         "free_claude_code.messaging.platforms.telegram.TELEGRAM_AVAILABLE", True
     ):
-        platform = _telegram_runtime(bot_token="test_token", allowed_user_id="12345")
+        platform = _telegram_runtime(bot_token="test_token", allowed_user_ids="12345")
         return platform
 
 
@@ -93,7 +93,7 @@ async def test_telegram_platform_start_with_proxy() -> None:
     ):
         platform = _telegram_runtime(
             bot_token="test_token",
-            allowed_user_id="12345",
+            allowed_user_ids="12345",
             telegram_proxy_url="socks5://127.0.0.1:1080",
             limiter=limiter,
         )
@@ -353,14 +353,14 @@ async def test_on_telegram_message_unauthorized(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("allowed_user_id", [None, "", "   ", "12345"])
+@pytest.mark.parametrize("allowed_user_ids", [None, "", "   ", "12345"])
 @pytest.mark.parametrize("transcriber", [None, MagicMock(spec=Transcriber)])
 async def test_telegram_ignores_everyone_but_the_allowed_user(
-    allowed_user_id: str | None, transcriber: Transcriber | None
+    allowed_user_ids: str | None, transcriber: Transcriber | None
 ) -> None:
     platform = _telegram_runtime(
         bot_token="test_token",
-        allowed_user_id=allowed_user_id,
+        allowed_user_ids=allowed_user_ids,
         transcriber=transcriber,
     )
     handler = AsyncMock()

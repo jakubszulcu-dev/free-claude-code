@@ -24,9 +24,7 @@ def parse_allowed_user_ids(raw: str | None) -> tuple[str, ...]:
     return tuple(ordered)
 
 
-def is_allowed_telegram_user(
-    user_id: str, allowed_user_ids: Collection[str]
-) -> bool:
+def is_allowed_telegram_user(user_id: str, allowed_user_ids: Collection[str]) -> bool:
     """Accept only configured users. Without one, accept nobody."""
     return bool(allowed_user_ids) and user_id in allowed_user_ids
 

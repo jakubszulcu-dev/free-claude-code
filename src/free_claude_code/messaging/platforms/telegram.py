@@ -308,7 +308,7 @@ class TelegramRuntime:
         request = telegram_voice_request_from_update(
             update,
             context,
-            allowed_user_id=self.allowed_user_id,
+            allowed_user_ids=self.allowed_user_ids,
         )
         if request is None:
             return

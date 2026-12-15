@@ -14,7 +14,7 @@ def telegram_platform():
     ):
         platform = TelegramRuntime(
             bot_token="test_token",
-            allowed_user_id="12345",
+            allowed_user_ids="12345",
             limiter=MessagingRateLimiter(rate_limit=1, rate_window=1.0),
             transcriber=None,
         )

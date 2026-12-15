@@ -391,7 +391,8 @@ class Settings(BaseModel):
         default=None,
         validation_alias="TELEGRAM_BOT_TOKEN",
     )
-    allowed_telegram_user_id: OptionalNonEmptyString = Field(
+    # Comma-separated Telegram user IDs; the bot ignores everyone else.
+    allowed_telegram_user_ids: OptionalNonEmptyString = Field(
         default=None,
         validation_alias="ALLOWED_TELEGRAM_USER_ID",
     )

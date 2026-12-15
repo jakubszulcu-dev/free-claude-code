@@ -20,7 +20,7 @@ async def test_messaging_start_failure_default_logs_exclude_traceback(
         update={
             "messaging_platform": "telegram",
             "telegram_bot_token": "t",
-            "allowed_telegram_user_id": "1",
+            "allowed_telegram_user_ids": "1",
             "log_api_error_tracebacks": False,
         }
     )

@@ -21,8 +21,9 @@ def test_telegram_live_permissions_e2e(smoke_config: SmokeConfig) -> None:
     assert get_me.status_code == 200, get_me.text
     assert response_object(get_me)["ok"] is True
 
-    chat_id = os.getenv("FCC_SMOKE_TELEGRAM_CHAT_ID") or (
-        smoke_config.settings.allowed_telegram_user_id or ""
+    chat_id = (
+        os.getenv("FCC_SMOKE_TELEGRAM_CHAT_ID")
+        or (smoke_config.settings.allowed_telegram_user_ids or "").split(",", 1)[0]
     )
     if not chat_id:
         pytest.skip(

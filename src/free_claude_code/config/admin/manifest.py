@@ -284,9 +284,13 @@ _NON_PROVIDER_FIELDS: tuple[ConfigFieldSpec, ...] = (
     ),
     ConfigFieldSpec(
         "ALLOWED_TELEGRAM_USER_ID",
-        "Allowed Telegram User ID",
+        "Allowed Telegram User IDs",
         "messaging",
         session_sensitive=True,
+        description=(
+            "Comma-separated Telegram user IDs, e.g. 123456789,987654321. "
+            "The bot ignores everyone who is not listed."
+        ),
     ),
     ConfigFieldSpec(
         "TELEGRAM_PROXY_URL",
