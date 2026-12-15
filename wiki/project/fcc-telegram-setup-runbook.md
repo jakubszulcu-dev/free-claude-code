@@ -160,10 +160,13 @@ Dwa realne wywołania, oba z realną odpowiedzią:
 - `fcc-doctor` odczytuje konfigurację z `~/.fcc/.env` **i z env procesu** — uruchomiony
   z ambient `PORT=80/HOST=::` raportuje `runtime.port=80`, `runtime.host="::"`,
   mimo że serwer nasłuchuje na 8082. Uruchamiaj `fcc-doctor` z tym samym env co serwer.
-- **Token bota Telegram może być nieaktualny.** Po restarcie sandboxa token z
-  `/home/user/.env` zwraca `401 Unauthorized` z `getMe` → platforma nie startuje
-  (`InvalidToken`). Odróżnij to od problemu routingu: `401` od Bot API to
-  credential, brak `provider.attempt.resolved` w logu proxy to routing.
+- **Token bota Telegram może być nieaktualny albo unieważniony.** Po restarcie
+  sandboxa token z `/home/user/.env` zwraca `401` z `getMe` → platforma nie
+  startuje (`InvalidToken`). Rozróżnij dwa warianty: `"Unauthorized: invalid
+  token specified"` = token nieznany, `"Unauthorized"` = token znany, ale dostęp
+  zablokowany (trzeba wydać nowy w @BotFather). Odróżnij to od problemu
+  routingu: `401` od Bot API to credential, brak `provider.attempt.resolved` w
+  logu proxy to routing.
 
 ## Pułapka routingu: `settings.json` bije env FCC (2026-12-15)
 
@@ -293,12 +296,23 @@ regresja routingu: w logu widać wtedy `provider.attempt.resolved` z
 `nvidia_nim`.
 
 **Platforma Telegram — blokada środowiskowa.** Bot token z `/home/user/.env`
-zwraca `401 Unauthorized` z samego API Botów
-(`GET /bot<token>/getMe` → `{"ok":false,"error_code":401}`), więc platforma
-Telegram nie startuje (`Telegram initialization failed … exc_type=InvalidToken`).
-To niezależny od routingu problem z ważnością credentiala; ścieżka
+zwraca `401 {"ok":false,"description":"Unauthorized"}` z **każdej** metody API
+Botów (`getMe`, `getWebhookInfo`, `getUpdates`), więc platforma Telegram nie
+startuje (`Telegram initialization failed … exc_type=InvalidToken`). Egress jest
+w porządku (`GET https://api.telegram.org/` zwraca stronę dokumentacji Bot API).
+
+Rozróżnienie dwóch rodzajów 401 (ważne przy diagnozie):
+
+| Opis z API Botów | Znaczenie |
+| --- | --- |
+| `Unauthorized: invalid token specified` | token nie istnieje — Bot API nie zna go wcale |
+| `Unauthorized` | token jest rozpoznany, ale dostęp jest **zablokowany** |
+
+Dostarczony token daje drugi wariant: Telegram zna bota, ale odmawia dostępu —
+token trzeba **wydać ponownie** przez właściciela bota w @BotFather
+(`/revoke`). To stan po stronie bota, nie problem routingu ani sieci. Ścieżka
 `build_managed_claude_invocation` → Claude CLI → proxy → `nvidia_nim` została
-zweryfikowana niezależnie od transportu Telegrama.
+zweryfikowana niezależnie od transportu Telegrama (patrz krok 7 powyżej).
 
 ## Koszt kredytów ProductOS (2026-12-15)
 
