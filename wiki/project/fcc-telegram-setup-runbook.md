@@ -295,24 +295,41 @@ sekwencji `system` w `messages`. Drugie żądanie przechodzi. To nie jest
 regresja routingu: w logu widać wtedy `provider.attempt.resolved` z
 `nvidia_nim`.
 
-**Platforma Telegram — blokada środowiskowa.** Bot token z `/home/user/.env`
-zwraca `401 {"ok":false,"description":"Unauthorized"}` z **każdej** metody API
-Botów (`getMe`, `getWebhookInfo`, `getUpdates`), więc platforma Telegram nie
-startuje (`Telegram initialization failed … exc_type=InvalidToken`). Egress jest
-w porządku (`GET https://api.telegram.org/` zwraca stronę dokumentacji Bot API).
+**Platforma Telegram — token i pełny przebieg e2e (2026-12-15).** Bot token
+z `/home/user/.env` wymagał **ponownego wydania** przez właściciela bota
+(@BotFather `/revoke`): stary token zwracał `401 {"ok":false,"description":
+"Unauthorized"}` z **każdej** metody API Botów, a egress był zdrowy
+(`GET https://api.telegram.org/` zwraca stronę dokumentacji).
 
 Rozróżnienie dwóch rodzajów 401 (ważne przy diagnozie):
 
 | Opis z API Botów | Znaczenie |
 | --- | --- |
 | `Unauthorized: invalid token specified` | token nie istnieje — Bot API nie zna go wcale |
-| `Unauthorized` | token jest rozpoznany, ale dostęp jest **zablokowany** |
+| `Unauthorized` | token jest rozpoznany, ale dostęp jest **zablokowany** → trzeba wydać nowy w @BotFather |
 
-Dostarczony token daje drugi wariant: Telegram zna bota, ale odmawia dostępu —
-token trzeba **wydać ponownie** przez właściciela bota w @BotFather
-(`/revoke`). To stan po stronie bota, nie problem routingu ani sieci. Ścieżka
-`build_managed_claude_invocation` → Claude CLI → proxy → `nvidia_nim` została
-zweryfikowana niezależnie od transportu Telegrama (patrz krok 7 powyżej).
+Po podmianie tokenu (`getMe` → `ok: true`, bot `@Jakub0rionAI_bot`) platforma
+wstała i obsłużyła **realne wiadomości** z Telegrama. Oś czasu z
+`~/.fcc/logs/server.log`:
+
+```
+10:31:50  PLATFORM    Telegram platform started (Bot API)
+10:31:51  TG-IN       chat_id=5007505869 message_id=9
+10:31:52  OVERRIDE    settings override neutralized
+10:31:52  TG-IN       chat_id=5007505869 message_id=10
+10:31:53  OVERRIDE    settings override neutralized
+10:31:53  TG-IN       chat_id=5007505869 message_id=11
+10:31:54  OVERRIDE    settings override neutralized
+10:32:04  RESOLVED    provider=nvidia_nim
+10:32:11  PROXY-200   provider=nvidia_nim
+10:32:19  RESOLVED    provider=nvidia_nim
+10:32:21  PROXY-200   provider=nvidia_nim
+```
+
+Każda wiadomość z Telegrama → nadpisanie zneutralizowane → żądanie przez proxy
+FCC → `provider.attempt.resolved provider=nvidia_nim` → HTTP 200 → `turn.completed`
+(odpowiedź dostarczona). To jest pełna weryfikacja e2e: **Telegram → Claude
+Code → FCC proxy → NVIDIA NIM**.
 
 ## Koszt kredytów ProductOS (2026-12-15)
 
